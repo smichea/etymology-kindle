@@ -25,12 +25,19 @@ jobs:
       - name: Verify compiled lookups
         run: |
           for word in palabra palabras hablaba habló; do
-            kindling-cli lookup etymology-es-fr-demo.mobi "$word" | tee "lookup-$word.txt"
+            kindling-cli lookup etymology-es-fr-demo.mobi "$word" 2>&1 | tee "lookup-$word.txt"
           done
-          grep -qi parabola lookup-palabra.txt
-          grep -qi parabola lookup-palabras.txt
-          grep -qi fabulari lookup-hablaba.txt
-          grep -qi fabulari lookup-habló.txt
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          def pos(word):
+              m = re.search(r'resolves .*? at text position (\d+)', Path(f'lookup-{word}.txt').read_text())
+              assert m, f'Lookup failed: {word}'
+              return int(m.group(1))
+          assert pos('palabra') == pos('palabras')
+          assert pos('hablaba') == pos('habló')
+          assert pos('palabra') != pos('hablaba')
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: etymology-es-fr-demo
