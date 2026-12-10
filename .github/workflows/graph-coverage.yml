@@ -30,10 +30,10 @@ jobs:
           con=duckdb.connect()
           con.read_parquet(paths).create_view('edges')
           ancestors="('inherited_from','borrowed_from','derived_from','learned_borrowing_from','semi_learned_borrowing_from','orthographic_borrowing_from','unadapted_borrowing_from')"
-          report={'dataset':'Nickmancol/etymology','revision':revision,'files':[{'file':p,'sha256':hashlib.file_digest(open(p,'rb'),'sha256').hexdigest()} for p in paths],'total_rows':con.sql('select count(*) from edges').fetchone()[0],'languages':{}}
+          report={'dataset':'Nickmancol/etymology','revision':revision,'files':[{'file':p,'sha256':hashlib.file_digest(open(p,'rb'),'sha256').hexdigest()} for p in paths],'total_rows':con.sql('select count(*) from edges').fetchall()[0][0],'languages':{}}
           for lang, words in [('Spanish',['palabra','agua','tierra','hablar','lengua','padre']),('Tagalog',['baybay','tubig','araw','bahay','anak','wika'])]:
-              counts=con.execute(f"""select count(*), count(distinct term_id) filter(where term is not null), count(*) filter(where related_term_id is not null), count(distinct term_id) filter(where related_term_id is not null and parent_tag is null and reltype in {ancestors}) from edges where lang=?""",[lang]).fetchone()
-              both=con.execute('select count(distinct id) from (select term_id id from edges where lang=? and term is not null union select related_term_id id from edges where related_lang=? and related_term is not null)',[lang,lang]).fetchone()[0]
+              counts=con.execute(f"""select count(*), count(distinct term_id) filter(where term is not null), count(*) filter(where related_term_id is not null), count(distinct term_id) filter(where related_term_id is not null and parent_tag is null and reltype in {ancestors}) from edges where lang=?""",[lang]).fetchall()[0]
+              both=con.execute('select count(distinct id) from (select term_id id from edges where lang=? and term is not null union select related_term_id id from edges where related_lang=? and related_term is not null)',[lang,lang]).fetchall()[0][0]
               sample={}
               for w in words:
                   sample[w]=con.execute('select reltype,related_lang,related_term,parent_tag is not null as grouped from edges where lang=? and term=? and related_term_id is not null order by reltype, related_lang, related_term',[lang,w]).fetchall()
