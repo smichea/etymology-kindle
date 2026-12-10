@@ -1,0 +1,47 @@
+name: Graph source coverage
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/graph-coverage.yml'
+permissions:
+  contents: read
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: python3 -m pip install --break-system-packages duckdb
+      - name: Measure etymology-db mirror
+        run: |
+          python3 - <<'PY'
+          import urllib.request, json, duckdb, hashlib, pathlib
+          meta=json.load(urllib.request.urlopen('https://huggingface.co/api/datasets/Nickmancol/etymology'))
+          revision=meta['sha']
+          urls=json.load(urllib.request.urlopen('https://datasets-server.huggingface.co/parquet?dataset=Nickmancol%2Fetymology'))['parquet_files']
+          paths=[]
+          for i,x in enumerate(urls):
+              if x['split']!='train': continue
+              path=f'data-{i}.parquet'
+              urllib.request.urlretrieve(x['url'],path)
+              paths.append(path)
+          assert paths
+          con=duckdb.connect()
+          con.read_parquet(paths).create_view('edges')
+          ancestors="('inherited_from','borrowed_from','derived_from','learned_borrowing_from','semi_learned_borrowing_from','orthographic_borrowing_from','unadapted_borrowing_from')"
+          report={'dataset':'Nickmancol/etymology','revision':revision,'files':[{'file':p,'sha256':hashlib.file_digest(open(p,'rb'),'sha256').hexdigest()} for p in paths],'total_rows':con.sql('select count(*) from edges').fetchone()[0],'languages':{}}
+          for lang, words in [('Spanish',['palabra','agua','tierra','hablar','lengua','padre']),('Tagalog',['baybay','tubig','araw','bahay','anak','wika'])]:
+              counts=con.execute(f"""select count(*), count(distinct term_id) filter(where term is not null), count(*) filter(where related_term_id is not null), count(distinct term_id) filter(where related_term_id is not null and parent_tag is null and reltype in {ancestors}) from edges where lang=?""",[lang]).fetchone()
+              both=con.execute('select count(distinct id) from (select term_id id from edges where lang=? and term is not null union select related_term_id id from edges where related_lang=? and related_term is not null)',[lang,lang]).fetchone()[0]
+              sample={}
+              for w in words:
+                  sample[w]=con.execute('select reltype,related_lang,related_term,parent_tag is not null as grouped from edges where lang=? and term=? and related_term_id is not null order by reltype, related_lang, related_term',[lang,w]).fetchall()
+              report['languages'][lang]=dict(zip(['rows','source_terms','rows_with_endpoint','terms_with_ungrouped_ancestry'],counts),all_endpoint_terms=both,sample=sample)
+          pathlib.Path('coverage.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: graph-coverage
+          path: coverage.json
