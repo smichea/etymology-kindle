@@ -1,0 +1,40 @@
+name: Build demo dictionary
+on: [workflow_dispatch, push]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 build.py demo.jsonl --out build/demo
+      - name: Install pinned Kindling compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          if gh release download v0.46.2 --repo open-greek/kindling --pattern kindling-cli-linux --dir "$HOME/.local/bin"; then
+            mv "$HOME/.local/bin/kindling-cli-linux" "$HOME/.local/bin/kindling-cli"
+            chmod +x "$HOME/.local/bin/kindling-cli"
+            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          else
+            cargo install kindling-mobi --version 0.46.2 --locked
+          fi
+      - run: kindling-cli build build/demo/dictionary.opf -o etymology-es-fr-demo.mobi
+      - name: Verify compiled lookups
+        run: |
+          for word in palabra palabras hablaba habló; do
+            kindling-cli lookup etymology-es-fr-demo.mobi "$word" | tee "lookup-$word.txt"
+          done
+          grep -qi parabola lookup-palabra.txt
+          grep -qi parabola lookup-palabras.txt
+          grep -qi fabulari lookup-hablaba.txt
+          grep -qi fabulari lookup-habló.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: etymology-es-fr-demo
+          path: |
+            etymology-es-fr-demo.mobi
+            lookup-*.txt
+          if-no-files-found: error
